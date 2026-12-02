@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
+import { backupRouter } from './routes/backup.js';
 import { daysRouter } from './routes/days.js';
 import { ingredientsRouter } from './routes/ingredients.js';
 import { ordersRouter } from './routes/orders.js';
@@ -40,7 +41,7 @@ export function createApp() {
   );
   app.use(compression());
   // maxAge lets the browser skip the extra "may I?" request before each call for 2 hours
-  if (config.clientOrigins.length) app.use('/api', cors({ origin: config.clientOrigins, maxAge: 7200 }));
+  if (config.clientOrigins.length) app.use('/api', cors({ origin: config.clientOrigins, maxAge: 7200, exposedHeaders: ['Content-Disposition'] }));
   app.use(express.json({ limit: '50kb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -56,6 +57,7 @@ export function createApp() {
   app.use('/api/sessions', requireAuth, sessionsRouter);
   app.use('/api/usage', requireAuth, usageRouter);
   app.use('/api/stock', requireAuth, stockRouter);
+  app.use('/api/backup', requireAuth, backupRouter);
   app.use('/api', notFound);
 
   if (existsSync(clientDist)) {
