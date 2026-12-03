@@ -17,12 +17,16 @@ export const reportsRouter = Router();
  * Everything so far, whatever the dates: all money taken, all money spent on
  * purchases, and the difference. Purchases rather than ingredients used, so
  * the profit is the plain cash picture: what came in minus what went out.
+ * With ?month=2026-11 it is the same summary for that one month.
  */
-reportsRouter.get('/all-time', async (_req, res) => {
+reportsRouter.get('/all-time', async (req, res) => {
+  const { month } = parse(z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use a month like 2026-11').optional() }), req.query);
+  // Days are stored as "2026-11-05", so a month is every day from its 1st to its 31st as text
+  const inMonth = month ? { $gte: `${month}-01`, $lte: `${month}-31` } : null;
   const [sales, purchases] = await Promise.all([
     Order.aggregate<{ sold: number; cash: number; online: number; discount: number; discountOrders: number; units: number; orderCount: number; first: string }>([
       // Orders on hold are not paid yet
-      { $match: { payment: { $in: [...PAYMENT_METHODS] } } },
+      { $match: { payment: { $in: [...PAYMENT_METHODS] }, ...(inMonth ? { day: inMonth } : {}) } },
       {
         $group: {
           _id: null,
@@ -39,7 +43,10 @@ reportsRouter.get('/all-time', async (_req, res) => {
         },
       },
     ]),
-    Purchase.aggregate<{ spent: number; first: string }>([{ $group: { _id: null, spent: { $sum: '$amount' }, first: { $min: '$date' } } }]),
+    Purchase.aggregate<{ spent: number; first: string }>([
+      ...(inMonth ? [{ $match: { date: inMonth } }] : []),
+      { $group: { _id: null, spent: { $sum: '$amount' }, first: { $min: '$date' } } },
+    ]),
   ]);
   const round = (n: number | undefined) => Math.round((n ?? 0) * 100) / 100;
   const sold = round(sales[0]?.sold);
@@ -47,6 +54,8 @@ reportsRouter.get('/all-time', async (_req, res) => {
   const firsts = [sales[0]?.first, purchases[0]?.first].filter((d): d is string => Boolean(d));
 
   res.json({
+    month: month ?? null,
+    // The first day with a sale or purchase (within the month, when one is picked)
     since: firsts.length ? firsts.sort()[0] : null,
     sold,
     cash: round(sales[0]?.cash),
