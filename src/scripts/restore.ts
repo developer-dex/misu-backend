@@ -17,6 +17,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import mongoose from 'mongoose';
 import { BACKUP_FORMAT, SKIPPED_COLLECTIONS } from '../services/backup.js';
+import { ensureBranches } from '../services/branches.js';
 
 const { EJSON } = mongoose.mongo.BSON;
 const BATCH = 500;
@@ -73,6 +74,8 @@ async function main() {
       }
       console.log(`  ${name.padEnd(16)} ${added} added${docs.length - added ? `, ${docs.length - added} already there` : ''}`);
     }
+    // A backup from before branches: its sales, made counts and sessions go into the first branch
+    await ensureBranches();
     console.log('Done.');
   } finally {
     await mongoose.disconnect();

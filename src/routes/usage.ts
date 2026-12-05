@@ -45,7 +45,8 @@ usageRouter.get('/', async (req, res) => {
     DayLog.find({ day: { $gte: from, $lte: to } }, { day: 1, prepared: 1 }).lean(),
   ]);
   const madeByDay: Record<string, number> = {};
-  for (const l of logs) if (l.prepared.length) madeByDay[l.day] = l.prepared.reduce((sum, p) => sum + p.qty, 0);
+  // Every branch's "made" for the day together: the ingredients are bought and used for all of them
+  for (const l of logs) if (l.prepared.length) madeByDay[l.day] = (madeByDay[l.day] ?? 0) + l.prepared.reduce((sum, p) => sum + p.qty, 0);
   res.json({ entries: entries.map(toJson), madeByDay });
 });
 

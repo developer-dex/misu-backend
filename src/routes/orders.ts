@@ -4,6 +4,7 @@ import { clearDayOff } from '../models/DayLog.js';
 import { ON_HOLD, Order, PAYMENT_METHODS } from '../models/Order.js';
 import { Product } from '../models/Product.js';
 import { StallSession } from '../models/StallSession.js';
+import { priceAt, resolveBranch } from '../services/branches.js';
 import { buildDayView } from '../services/dayView.js';
 import { HttpError, dayString, idParam, money, objectId, parse } from '../utils/http.js';
 
@@ -11,6 +12,8 @@ export const ordersRouter = Router();
 
 const orderInput = z.object({
   day: dayString,
+  // Missing only from an app made before branches: then it is the first branch
+  branch: objectId.optional(),
   items: z
     .array(z.object({ productId: objectId, qty: z.coerce.number().int().min(1).max(500) }))
     .min(1, 'Pick at least one tiramisu')
@@ -36,8 +39,8 @@ const orderInput = z.object({
 /** The answer for an order that was already saved: a retried save gets the same reply as the first. */
 async function savedReply(clientId: string | undefined) {
   if (!clientId) return null;
-  const existing = await Order.findOne({ clientId }, { day: 1 }).lean();
-  return existing ? { orderId: String(existing._id), day: await buildDayView(existing.day) } : null;
+  const existing = await Order.findOne({ clientId }, { day: 1, branch: 1 }).lean();
+  return existing ? { orderId: String(existing._id), day: await buildDayView(existing.day, await resolveBranch(String(existing.branch))) } : null;
 }
 
 /** Records a sale and returns the updated day. */
@@ -54,14 +57,18 @@ ordersRouter.post('/', async (req, res) => {
   const qtyById = new Map<string, number>();
   for (const i of body.items) qtyById.set(i.productId, (qtyById.get(i.productId) ?? 0) + i.qty);
 
-  // A sale made while the clock runs belongs to that session (only when it is for the same day)
+  const branch = await resolveBranch(body.branch);
+  if (!branch.active) throw new HttpError(400, `${branch.name} is switched off in Settings`);
+
+  // A sale made while this branch's clock runs belongs to that session (only when it is for the same day)
   const [products, open] = await Promise.all([
     Product.find({ _id: { $in: [...qtyById.keys()] } }).lean(),
-    StallSession.findOne({ end: null, day: body.day }, { _id: 1 }).lean(),
+    StallSession.findOne({ end: null, day: body.day, branch: branch._id }, { _id: 1 }).lean(),
   ]);
   if (products.length !== qtyById.size) throw new HttpError(400, 'Unknown flavour');
 
-  const items = products.map((p) => ({ product: p._id, name: p.name, unitPrice: p.price, qty: qtyById.get(String(p._id))! }));
+  // Priced at this branch's price, worked out here so the phone cannot set it
+  const items = products.map((p) => ({ product: p._id, name: p.name, unitPrice: priceAt(branch, p), qty: qtyById.get(String(p._id))! }));
   const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
   if (body.discount > subtotal) throw new HttpError(400, 'Discount is more than the order total');
 
@@ -70,6 +77,7 @@ ordersRouter.post('/', async (req, res) => {
     [order] = await Promise.all([
       Order.create({
         day: body.day,
+        branch: branch._id,
         session: open?._id ?? null,
         items,
         subtotal,
@@ -81,7 +89,7 @@ ordersRouter.post('/', async (req, res) => {
         note: body.note,
         clientId: body.clientId,
       }),
-      clearDayOff(body.day),
+      clearDayOff(body.day, branch._id),
     ]);
   } catch (err) {
     // Two tries of the same order arrived together: the other one saved it
@@ -90,7 +98,7 @@ ordersRouter.post('/', async (req, res) => {
     throw err;
   }
 
-  res.status(201).json({ orderId: String(order._id), day: await buildDayView(body.day) });
+  res.status(201).json({ orderId: String(order._id), day: await buildDayView(body.day, branch) });
 });
 
 /** Sets how an order was paid; paying an order on hold takes it off hold. */
@@ -100,11 +108,11 @@ ordersRouter.patch('/:id', async (req, res) => {
   const wasHeld = await Order.exists({ _id: id, ...ON_HOLD });
   const order = await Order.findByIdAndUpdate(id, { payment, ...(wasHeld ? { paidAt: new Date() } : {}) }, { new: true });
   if (!order) throw new HttpError(404, 'Order not found');
-  res.json({ day: await buildDayView(order.day) });
+  res.json({ day: await buildDayView(order.day, await resolveBranch(String(order.branch))) });
 });
 
 ordersRouter.delete('/:id', async (req, res) => {
   const order = await Order.findByIdAndDelete(idParam(req));
   if (!order) throw new HttpError(404, 'Order not found');
-  res.json({ day: await buildDayView(order.day) });
+  res.json({ day: await buildDayView(order.day, await resolveBranch(String(order.branch))) });
 });

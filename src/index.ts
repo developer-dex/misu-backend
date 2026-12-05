@@ -3,14 +3,16 @@ import { config } from './config.js';
 import { createApp } from './app.js';
 import { startKeepAlive } from './keepAlive.js';
 import { migrateShiftsToSessions } from './migrations.js';
+import { ensureBranches } from './services/branches.js';
 import { User } from './models/User.js';
 import { seedDefaults } from './seed.js';
 
 async function main() {
   mongoose.set('strictQuery', true);
   await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 10_000 });
-  await migrateShiftsToSessions();
   await seedDefaults();
+  await ensureBranches();
+  await migrateShiftsToSessions();
 
   const users = await User.countDocuments();
 

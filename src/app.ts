@@ -11,6 +11,7 @@ import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { authRouter } from './routes/auth.js';
 import { backupRouter } from './routes/backup.js';
+import { branchesRouter } from './routes/branches.js';
 import { daysRouter } from './routes/days.js';
 import { ingredientsRouter } from './routes/ingredients.js';
 import { ordersRouter } from './routes/orders.js';
@@ -58,6 +59,7 @@ export function createApp() {
   app.use('/api/usage', requireAuth, usageRouter);
   app.use('/api/stock', requireAuth, stockRouter);
   app.use('/api/backup', requireAuth, backupRouter);
+  app.use('/api/branches', requireAuth, branchesRouter);
   app.use('/api', notFound);
 
   if (existsSync(clientDist)) {

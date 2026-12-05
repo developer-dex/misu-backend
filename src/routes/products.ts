@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Order } from '../models/Order.js';
 import { Product } from '../models/Product.js';
+import { priceAt, resolveBranch } from '../services/branches.js';
 import { HttpError, idParam, money, parse } from '../utils/http.js';
 
 export const productsRouter = Router();
@@ -14,9 +15,13 @@ const toJson = (p: { _id: unknown; name: string; price: number; active: boolean;
   sortOrder: p.sortOrder,
 });
 
-productsRouter.get('/', async (_req, res) => {
-  const products = await Product.find().sort({ sortOrder: 1, createdAt: 1 }).lean();
-  res.json(products.map(toJson));
+/** The menu. With ?branch=<id>, each price is what the flavour sells for at that branch. */
+productsRouter.get('/', async (req, res) => {
+  const [products, branch] = await Promise.all([
+    Product.find().sort({ sortOrder: 1, createdAt: 1 }).lean(),
+    req.query.branch ? resolveBranch(req.query.branch) : null,
+  ]);
+  res.json(products.map((p) => toJson(branch ? { ...p, price: priceAt(branch, p) } : p)));
 });
 
 productsRouter.post('/', async (req, res) => {

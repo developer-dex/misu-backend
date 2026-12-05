@@ -6,6 +6,7 @@ export const MIN_RATE_MS = 5 * 60_000;
 type SessionDoc = {
   _id: unknown;
   day: string;
+  branch?: unknown;
   start: Date;
   end?: Date | null;
   startedBy?: string | null;
@@ -31,6 +32,7 @@ export function sessionJson(s: SessionDoc, orders: OrderDoc[], number: number) {
     id: String(s._id),
     number,
     day: s.day,
+    branchId: s.branch ? String(s.branch) : null,
     start: s.start,
     end: s.end ?? null,
     running: !s.end,

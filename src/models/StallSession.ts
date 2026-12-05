@@ -8,6 +8,8 @@ import { ENTRY_SOURCES } from './Order.js';
 const stallSessionSchema = new Schema(
   {
     day: { type: String, required: true },
+    // Each branch runs its own clock
+    branch: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
     start: { type: Date, required: true },
     end: { type: Date, default: null },
     startedBy: { type: String, default: null },
@@ -19,6 +21,6 @@ const stallSessionSchema = new Schema(
 );
 
 stallSessionSchema.index({ day: 1, start: 1 });
-stallSessionSchema.index({ end: 1 });
+stallSessionSchema.index({ branch: 1, end: 1 });
 
 export const StallSession = model('StallSession', stallSessionSchema);

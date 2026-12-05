@@ -25,6 +25,7 @@ const orderItemSchema = new Schema(
 const orderSchema = new Schema(
   {
     day: { type: String, required: true, index: true },
+    branch: { type: Schema.Types.ObjectId, ref: 'Branch', required: true, index: true },
     items: { type: [orderItemSchema], required: true },
     subtotal: { type: Number, required: true, min: 0 },
     discount: { type: Number, default: 0, min: 0 },

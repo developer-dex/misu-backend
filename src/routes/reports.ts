@@ -7,6 +7,7 @@ import { Purchase } from '../models/Purchase.js';
 import { StallSession } from '../models/StallSession.js';
 import { Usage } from '../models/Usage.js';
 import { MIN_RATE_MS, totalMs } from '../services/sessions.js';
+import { branchFilter } from '../services/branches.js';
 import { summarise } from '../services/totals.js';
 import { eachDay } from '../utils/dates.js';
 import { HttpError, dayString, parse } from '../utils/http.js';
@@ -77,13 +78,17 @@ reportsRouter.get('/all-time', async (req, res) => {
 reportsRouter.get('/', async (req, res) => {
   const { from, to } = parse(z.object({ from: dayString, to: dayString }), req.query);
   if (from > to) throw new HttpError(400, 'Start date is after end date');
+  // ?branch=<id> narrows the sales, "made" counts and stall hours to one branch. Purchases and
+  // ingredients used are shared by every branch, so they are never split.
+  const branch = await branchFilter(req.query.branch);
+  const sales = { day: { $gte: from, $lte: to }, ...(branch ? { branch: branch._id } : {}) };
 
   const [products, orders, purchases, logs, sessions, usage] = await Promise.all([
     Product.find().sort({ sortOrder: 1, createdAt: 1 }).lean(),
-    Order.find({ day: { $gte: from, $lte: to } }).lean(),
+    Order.find(sales).lean(),
     Purchase.find({ date: { $gte: from, $lte: to } }).lean(),
-    DayLog.find({ day: { $gte: from, $lte: to } }).lean(),
-    StallSession.find({ day: { $gte: from, $lte: to } }).lean(),
+    DayLog.find(sales).lean(),
+    StallSession.find(sales).lean(),
     Usage.find({ date: { $gte: from, $lte: to } }, { date: 1, cost: 1 }).lean(),
   ]);
 
@@ -91,7 +96,8 @@ reportsRouter.get('/', async (req, res) => {
   for (const o of orders) ordersByDay.set(o.day, [...(ordersByDay.get(o.day) ?? []), o]);
   const spendByDay = new Map<string, number>();
   for (const p of purchases) spendByDay.set(p.date, (spendByDay.get(p.date) ?? 0) + p.amount);
-  const logByDay = new Map(logs.map((l) => [l.day, l]));
+  const logsByDay = new Map<string, typeof logs>();
+  for (const l of logs) logsByDay.set(l.day, [...(logsByDay.get(l.day) ?? []), l]);
   const usedByDay = new Map<string, number>();
   for (const u of usage) usedByDay.set(u.date, (usedByDay.get(u.date) ?? 0) + u.cost);
   const sessionsByDay = new Map<string, typeof sessions>();
@@ -99,8 +105,9 @@ reportsRouter.get('/', async (req, res) => {
 
   const days = eachDay(from, to).map((day) => {
     const s = summarise(ordersByDay.get(day) ?? []);
-    const log = logByDay.get(day);
-    const prepared = log?.prepared ?? [];
+    const dayLogs = logsByDay.get(day) ?? [];
+    // Made at every branch in the filter, added up
+    const prepared = dayLogs.flatMap((l) => l.prepared);
     return {
       day,
       orderCount: s.orderCount,
@@ -118,7 +125,8 @@ reportsRouter.get('/', async (req, res) => {
       workedMs: totalMs(sessionsByDay.get(day) ?? []),
       // Sales typed in afterwards on Past days, rather than rung up order by order
       entered: (ordersByDay.get(day) ?? []).some((o) => o.source === 'summary'),
-      off: log?.off ?? false,
+      // A day off when a branch marked it so and nothing happened at any branch in the filter
+      off: dayLogs.some((l) => l.off) && s.orderCount === 0 && !(sessionsByDay.get(day)?.length ?? 0),
     };
   });
 
@@ -162,6 +170,7 @@ reportsRouter.get('/', async (req, res) => {
   res.json({
     from,
     to,
+    branchId: branch ? String(branch._id) : null,
     totals: {
       orderCount: all.orderCount,
       units: all.units,
