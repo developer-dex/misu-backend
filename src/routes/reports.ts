@@ -24,10 +24,13 @@ reportsRouter.get('/all-time', async (req, res) => {
   const { month } = parse(z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use a month like 2026-11').optional() }), req.query);
   // Days are stored as "2026-11-05", so a month is every day from its 1st to its 31st as text
   const inMonth = month ? { $gte: `${month}-01`, $lte: `${month}-31` } : null;
+  // ?branch=<id> narrows the sales to one branch. Purchases are shared by every branch, so with one
+  // branch picked there is no spend or profit to show
+  const branch = await branchFilter(req.query.branch);
   const [sales, purchases] = await Promise.all([
     Order.aggregate<{ sold: number; cash: number; online: number; discount: number; discountOrders: number; units: number; orderCount: number; first: string }>([
       // Orders on hold are not paid yet
-      { $match: { payment: { $in: [...PAYMENT_METHODS] }, ...(inMonth ? { day: inMonth } : {}) } },
+      { $match: { payment: { $in: [...PAYMENT_METHODS] }, ...(inMonth ? { day: inMonth } : {}), ...(branch ? { branch: branch._id } : {}) } },
       {
         $group: {
           _id: null,
@@ -44,7 +47,7 @@ reportsRouter.get('/all-time', async (req, res) => {
         },
       },
     ]),
-    Purchase.aggregate<{ spent: number; first: string }>([
+    branch ? Promise.resolve([]) : Purchase.aggregate<{ spent: number; first: string }>([
       ...(inMonth ? [{ $match: { date: inMonth } }] : []),
       { $group: { _id: null, spent: { $sum: '$amount' }, first: { $min: '$date' } } },
     ]),
@@ -56,6 +59,7 @@ reportsRouter.get('/all-time', async (req, res) => {
 
   res.json({
     month: month ?? null,
+    branchId: branch ? String(branch._id) : null,
     // The first day with a sale or purchase (within the month, when one is picked)
     since: firsts.length ? firsts.sort()[0] : null,
     sold,
