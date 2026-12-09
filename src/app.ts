@@ -15,7 +15,9 @@ import { branchesRouter } from './routes/branches.js';
 import { daysRouter } from './routes/days.js';
 import { ingredientsRouter } from './routes/ingredients.js';
 import { ordersRouter } from './routes/orders.js';
+import { preordersRouter } from './routes/preorders.js';
 import { productsRouter } from './routes/products.js';
+import { publicRouter } from './routes/public.js';
 import { purchasesRouter } from './routes/purchases.js';
 import { reportsRouter } from './routes/reports.js';
 import { sessionsRouter } from './routes/sessions.js';
@@ -49,6 +51,8 @@ export function createApp() {
     res.json({ ok: true, db: mongoose.connection.readyState === 1 });
   });
   app.use('/api/auth', authRouter);
+  // Pre-order pages: open to anyone with the link
+  app.use('/api/public', publicRouter);
   app.use('/api/products', requireAuth, productsRouter);
   app.use('/api/ingredients', requireAuth, ingredientsRouter);
   app.use('/api/days', requireAuth, daysRouter);
@@ -60,6 +64,7 @@ export function createApp() {
   app.use('/api/stock', requireAuth, stockRouter);
   app.use('/api/backup', requireAuth, backupRouter);
   app.use('/api/branches', requireAuth, branchesRouter);
+  app.use('/api/preorders', requireAuth, preordersRouter);
   app.use('/api', notFound);
 
   if (existsSync(clientDist)) {
